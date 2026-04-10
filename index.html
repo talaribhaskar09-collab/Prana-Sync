@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PranaSync</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#000000">
+
+<style>
+body {
+  margin: 0;
+  font-family: 'Segoe UI', sans-serif;
+  background: #000;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  text-align: center;
+  gap: 10px;
+  transition: 0.3s;
+}
+body.light { background: #fff; color: #000; }
+.theme-toggle {
+  position: absolute; top: 15px; left: 15px; cursor: pointer; opacity: 0.8; color: inherit;
+}
+.theme-toggle svg { width: 28px; height: 28px; transition: transform 0.4s ease; }
+body.light .theme-toggle svg { transform: rotate(180deg); }
+h1 { font-size: 20px; font-weight: 500; opacity: 0.8; }
+.timer { font-size: 48px; font-weight: 600; }
+.phase { font-size: 18px; opacity: 0.6; }
+.circle {
+  width: 90px; height: 90px; border-radius: 50%; background: currentColor;
+  opacity: 0.9; margin: 15px 0; transition: all linear;
+}
+.big { transform: scale(1.6); opacity: 0.2; }
+.controls { width: 90%; max-width: 320px; margin-top: 10px; }
+input, select {
+  width: 100%; margin: 6px 0; padding: 12px; background: #111; border: 1px solid #222;
+  color: #fff; border-radius: 8px; text-align: center;
+}
+body.light input, body.light select { background: #eee; color: #000; border: 1px solid #ccc; }
+.buttons { display: flex; justify-content: space-between; }
+button {
+  flex: 1; margin: 5px; padding: 12px; border-radius: 8px; border: 1px solid #222;
+  background: #111; color: #fff; cursor: pointer;
+}
+button:hover { background: #fff; color: #000; }
+body.light button { background: #eee; color: #000; }
+.mute-indicator { font-size: 14px; opacity: 0.7; margin-top: 5px; }
+</style>
+</head>
+
+<body>
+
+<div class="theme-toggle" onclick="toggleTheme()">
+  <svg viewBox="0 0 100 100">
+    <circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" stroke-width="6"/>
+    <path d="M50 10 A40 40 0 0 0 50 90 Z" fill="currentColor"/>
+  </svg>
+</div>
+
+<h1>PranaSync</h1>
+
+<div class="timer" id="timer">00:00</div>
+<div class="phase" id="phase">Ready</div>
+<div class="circle" id="circle"></div>
+<div class="mute-indicator" id="muteStatus"></div>
+
+<div class="controls">
+  <input type="number" id="minutes" placeholder="Minutes (e.g. 5)" />
+  <input type="number" id="cycle" value="4" placeholder="Breath seconds" />
+  <select id="voiceSelect"></select>
+
+  <div class="buttons">
+    <button onclick="start()">Start</button>
+    <button onclick="stop()">Stop</button>
+    <button onclick="toggleMute()">Mute</button>
+  </div>
+</div>
+
+<script>
+let remainingTime = 0;
+let timerInterval;
+let isRunning = false;
+let muted = false;
+let voices = [];
+let sessionId = 0;
+
+function toggleTheme() { document.body.classList.toggle("light"); }
+
+function loadVoices() {
+  voices = speechSynthesis.getVoices();
+  const select = document.getElementById("voiceSelect");
+  select.innerHTML = "";
+  voices.forEach((voice, i) => {
+    const opt = document.createElement("option");
+    opt.value = i;
+    opt.textContent = voice.name;
+    select.appendChild(opt);
+  });
+}
+speechSynthesis.onvoiceschanged = loadVoices;
+
+function speak(text) {
+  if (muted) return;
+  const msg = new SpeechSynthesisUtterance(text);
+  const v = document.getElementById("voiceSelect").value;
+  if (voices[v]) msg.voice = voices[v];
+  msg.rate = 0.9;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(msg);
+}
+
+function updateTimer() {
+  let m = Math.floor(remainingTime / 60);
+  let s = remainingTime % 60;
+  document.getElementById("timer").innerText =
+    String(m).padStart(2,'0') + ":" + String(s).padStart(2,'0');
+}
+
+function start() {
+  if (isRunning) return;
+  let minutes = parseInt(document.getElementById("minutes").value) || 1;
+  let cycle = parseInt(document.getElementById("cycle").value) || 4;
+  if (remainingTime <= 0) { remainingTime = minutes * 60; }
+  updateTimer();
+  isRunning = true;
+  sessionId++;
+  breathingLoop(cycle, sessionId);
+  timerInterval = setInterval(() => {
+    remainingTime--;
+    updateTimer();
+    if (remainingTime <= 0) stop();
+  }, 1000);
+}
+
+function stop() {
+  isRunning = false;
+  clearInterval(timerInterval);
+  speechSynthesis.cancel();
+  setPhase("Stopped");
+  sessionId++;
+  const circle = document.getElementById("circle");
+  circle.style.transitionDuration = "0s";
+}
+
+function toggleMute() {
+  muted = !muted;
+  document.getElementById("muteStatus").innerText = muted ? "🔇 Muted" : "";
+}
+
+async function breathingLoop(cycle, id) {
+  const circle = document.getElementById("circle");
+  while (isRunning && id === sessionId) {
+    setPhase("Inhale");
+    circle.style.transitionDuration = cycle + "s";
+    circle.classList.add("big");
+    speak("Inhale");
+    await wait(cycle);
+    if (id !== sessionId) break;
+
+    setPhase("Hold");
+    speak("Hold");
+    await wait(cycle);
+    if (id !== sessionId) break;
+
+    setPhase("Exhale");
+    circle.style.transitionDuration = cycle + "s";
+    circle.classList.remove("big");
+    speak("Exhale");
+    await wait(cycle);
+    if (id !== sessionId) break;
+
+    setPhase("Hold");
+    speak("Hold");
+    await wait(cycle);
+    if (id !== sessionId) break;
+  }
+}
+
+function setPhase(t) { document.getElementById("phase").innerText = t; }
+function wait(sec) { return new Promise(r => setTimeout(r, sec * 1000)); }
+
+// Register Service Worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js');
+  });
+}
+</script>
+
+</body>
+</html>
